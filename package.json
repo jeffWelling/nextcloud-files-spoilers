@@ -8,6 +8,7 @@
 		"dev": "webpack --mode development --watch",
 		"lint": "eslint --ext .js,.vue src",
 		"lint:fix": "eslint --ext .js,.vue src --fix",
+		"test:unit": "node --test tests/Unit/*.test.mjs",
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",
 		"test:e2e:debug": "playwright test --debug",
@@ -45,5 +46,12 @@
 		"last 2 versions",
 		"> 1%",
 		"not dead"
-	]
+	],
+	"overrides": {
+		"axios": "^1.13.5",
+		"fast-xml-parser": "^4.5.4",
+		"dompurify": "^3.3.2",
+		"follow-redirects": "^1.15.12",
+		"brace-expansion": "^2.0.3"
+	}
 }

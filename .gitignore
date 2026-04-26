@@ -1,4 +1,10 @@
 node_modules/
 js/
+vendor/
+composer.lock
 .DS_Store
 *.log
+.security-review/
+.playwright/
+playwright-report/
+test-results/

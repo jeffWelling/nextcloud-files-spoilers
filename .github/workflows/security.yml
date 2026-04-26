@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2025 Jeff Welling <real.jeff.welling@gmail.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Security
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    # Weekly on Mondays at 09:00 UTC — catches advisories disclosed after a PR lands.
+    - cron: '0 9 * * 1'
+
+concurrency:
+  group: security-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  npm-audit:
+    runs-on: ubuntu-latest
+    name: npm audit (block on high/critical)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci
+
+      # Fail the job if any *production* dep has high or critical severity.
+      # Moderates and lows are reported (next step) but don't block.
+      - name: Audit production deps (high+)
+        run: npm audit --omit=dev --audit-level=high
+
+      # Always-run informational report — surfaces lows/moderates in the log.
+      - name: Audit full report
+        if: always()
+        run: npm audit --json > npm-audit.json || true
+
+      - name: Upload audit artefact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ github.run_id }}
+          path: npm-audit.json
+          retention-days: 30
+
+  js-unit-tests:
+    runs-on: ubuntu-latest
+    name: JS unit tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+  composer-audit:
+    runs-on: ubuntu-latest
+    name: composer audit
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer
+          coverage: none
+
+      - name: Install composer deps
+        run: composer install --no-interaction --no-progress
+
+      - name: composer audit
+        run: composer audit

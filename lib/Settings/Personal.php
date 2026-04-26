@@ -31,6 +31,7 @@ class Personal implements ISettings {
 			$this->initialState->provideInitialState('settings', [
 				'trigger_labels' => ['sensitive=true'],
 				'placeholder_file_id' => null,
+				'default_unknown_state' => 'reveal',
 			]);
 		}
 

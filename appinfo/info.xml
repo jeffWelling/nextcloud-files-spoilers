@@ -9,24 +9,37 @@
     <name>File Spoilers</name>
     <summary>Hide file previews for files with configurable labels</summary>
     <description><![CDATA[
-This app hides file previews (thumbnails) for files that have been labeled
-with configurable "spoiler" labels. Instead of showing the actual preview,
-a placeholder is displayed.
+This app hides file previews (thumbnails) in the Nextcloud **web Files UI**
+for files that have been labeled with configurable "spoiler" labels. A
+placeholder is shown in place of the real thumbnail until the user clicks
+to reveal it for the session.
+
+**Scope (please read):**
+This is a Web UI feature. It does not change what mobile/desktop sync
+clients display — those render thumbnails directly. It also does not gate
+direct requests to `/core/preview?fileId=…`, which are intentionally
+allowed: a user typing that URL or pointing a third-party tool at it has
+explicitly asked for the file. The threat model is **passive**
+shoulder-surfing of a logged-in browser session.
 
 **Features:**
 - Hide previews for files matching configurable label conditions
-- Default: Files with label `sensitive=true` show placeholder
+- Default trigger: files with label `sensitive=true`
 - Multiple label triggers supported (OR logic)
 - Optional custom placeholder image
-- Right-click context menu to temporarily reveal preview
+- Configurable behavior on cold-cache files: "reveal until checked" (default,
+  best UX) or "hide until checked" (strongest privacy; first-visit-per-device
+  may briefly show a placeholder before warming)
+- Click to reveal a single file for the session
 
 **Requirements:**
 - Requires `files_labels` app to be installed and enabled
 
 **Use Cases:**
-- Hide sensitive photos from being visible while scrolling
-- Prevent shoulder-surfing in public places
+- Reduce visual clutter for files with spoiler/NSFW/sensitive labels
 - Spoiler warnings for media content
+- Passive shoulder-surfing protection in public places (when configured
+  with "hide until checked")
 
 **How It Works:**
 1. Install and enable both `files_labels` and `files_spoilers`
@@ -34,7 +47,7 @@ a placeholder is displayed.
 3. Configure which labels trigger the spoiler (default: sensitive=true)
 4. Label files using the Labels sidebar tab in Files app
 5. Labeled files will show a placeholder instead of preview
-6. Right-click a spoilered file and select "Reveal preview" to temporarily show it
+6. Click a placeholder to reveal the real thumbnail for the session
 ]]></description>
     <version>0.1.1</version>
     <licence>agpl</licence>

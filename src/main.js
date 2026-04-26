@@ -8,14 +8,17 @@ import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import { subscribe } from '@nextcloud/event-bus'
 import { translate as t } from '@nextcloud/l10n'
 import { showError } from '@nextcloud/dialogs'
+import { isSpoilered as matchSpoilered } from './utils/triggerMatch.js'
+import * as labelCache from './utils/labelCache.js'
 
 // Store for spoiler state
 const spoilerState = {
 	settings: {
 		trigger_labels: ['sensitive=true'],
 		placeholder_file_id: null,
+		default_unknown_state: 'reveal',
 	},
-	labelCache: new Map(), // fileId -> labels
+	labelCache: new Map(), // fileId -> labels (in-memory, mirrors localStorage)
 	revealedFiles: new Set(),
 	loaded: false,
 	pendingPromises: new Map(), // fileId -> Promise (for deduplication)
@@ -74,7 +77,7 @@ async function executeBatchFetch() {
 		// Resolve all promises with their results
 		for (const [fileId, handlers] of pending) {
 			const labels = results[fileId] || {}
-			spoilerState.labelCache.set(fileId, labels)
+			cacheLabels(fileId, labels)
 			spoilerState.pendingPromises.delete(fileId)
 			handlers.resolve(labels)
 		}
@@ -90,10 +93,11 @@ async function executeBatchFetch() {
 				const url = generateOcsUrl('apps/files_labels/api/v1/labels/{fileId}', { fileId })
 				const response = await axios.get(url)
 				const labels = response.data.ocs.data || {}
-				spoilerState.labelCache.set(fileId, labels)
+				cacheLabels(fileId, labels)
 				handlers.resolve(labels)
 				allFailed = false
 			} catch (e) {
+				// Don't persist failures — next page load should retry.
 				spoilerState.labelCache.set(fileId, {})
 				handlers.resolve({})
 			} finally {
@@ -118,11 +122,32 @@ async function executeBatchFetch() {
 	}
 }
 
+// Synchronously read labels from cache (memory first, then localStorage).
+// Returns null if not cached or expired.
+function getCachedLabels(fileId) {
+	if (spoilerState.labelCache.has(fileId)) {
+		return spoilerState.labelCache.get(fileId)
+	}
+	const persisted = labelCache.get(fileId)
+	if (persisted !== null) {
+		spoilerState.labelCache.set(fileId, persisted)
+		return persisted
+	}
+	return null
+}
+
+// Update both in-memory and localStorage caches.
+function cacheLabels(fileId, labels) {
+	spoilerState.labelCache.set(fileId, labels)
+	labelCache.set(fileId, labels)
+}
+
 // Fetch labels for a file (batched)
 function fetchLabels(fileId) {
-	// Return cached result immediately
-	if (spoilerState.labelCache.has(fileId)) {
-		return Promise.resolve(spoilerState.labelCache.get(fileId))
+	// Return cached result immediately (memory + localStorage)
+	const cached = getCachedLabels(fileId)
+	if (cached !== null) {
+		return Promise.resolve(cached)
 	}
 
 	// Return existing pending promise (deduplication)
@@ -145,22 +170,9 @@ function fetchLabels(fileId) {
 	return promise
 }
 
-// Check if file labels match any trigger
+// Bridge to the extracted matcher so callers don't change.
 function isSpoilered(fileLabels, triggerLabels) {
-	if (!fileLabels || typeof fileLabels !== 'object') {
-		return false
-	}
-
-	for (const trigger of triggerLabels) {
-		const parts = trigger.split('=')
-		if (parts.length !== 2) continue
-		const [key, value] = parts
-		if (fileLabels[key] === value) {
-			return true
-		}
-	}
-
-	return false
+	return matchSpoilered(fileLabels, triggerLabels)
 }
 
 // Process a single file row
@@ -203,18 +215,54 @@ async function processFileRow(row) {
 	}
 	previewContainer.dataset.spoilerChecked = 'true'
 
-	// Fetch labels and check
-	const labels = await fetchLabels(fileId)
+	// Decide synchronously from cache before yielding to fetch.
+	const cached = getCachedLabels(fileId)
+	const triggers = spoilerState.settings.trigger_labels
+	const failClosed = spoilerState.settings.default_unknown_state === 'hide'
 
-	if (isSpoilered(labels, spoilerState.settings.trigger_labels)) {
+	if (cached !== null) {
+		// Cache hit — final answer, no flash possible.
+		if (isSpoilered(cached, triggers)) {
+			applySpoilerPlaceholder(previewContainer, fileId)
+		}
+		return
+	}
+
+	// Cache miss. If the user has chosen fail-closed, hide synchronously
+	// while we wait for the network. Otherwise leave the real preview
+	// visible (current/default behavior).
+	if (failClosed) {
+		applySpoilerPlaceholder(previewContainer, fileId, { provisional: true })
+	}
+
+	const labels = await fetchLabels(fileId)
+	const shouldHide = isSpoilered(labels, triggers)
+
+	if (shouldHide) {
+		// Confirmed spoiler — upgrade provisional to final, or apply for the
+		// fail-open path that hadn't placed one yet.
 		applySpoilerPlaceholder(previewContainer, fileId)
+	} else if (failClosed) {
+		// Provisional placeholder turned out to be a false positive — reveal.
+		const placeholder = previewContainer.querySelector('.spoiler-placeholder')
+		if (placeholder) {
+			placeholder.remove()
+			for (const child of previewContainer.children) {
+				child.style.display = ''
+			}
+		}
 	}
 }
 
 // Apply spoiler placeholder to a preview container
-function applySpoilerPlaceholder(previewContainer, fileId) {
-	// Check if already spoilered
-	if (previewContainer.querySelector('.spoiler-placeholder')) {
+function applySpoilerPlaceholder(previewContainer, fileId, opts = {}) {
+	// If a provisional placeholder is already in place, just promote it to
+	// final by clearing the data flag — no DOM churn needed.
+	const existing = previewContainer.querySelector('.spoiler-placeholder')
+	if (existing) {
+		if (!opts.provisional) {
+			delete existing.dataset.provisional
+		}
 		return
 	}
 
@@ -228,6 +276,9 @@ function applySpoilerPlaceholder(previewContainer, fileId) {
 	// Create placeholder
 	const placeholder = document.createElement('div')
 	placeholder.className = 'spoiler-placeholder'
+	if (opts.provisional) {
+		placeholder.dataset.provisional = 'true'
+	}
 
 	// Use custom placeholder image if configured, otherwise default SVG
 	if (spoilerState.settings.placeholder_file_id) {
@@ -382,8 +433,8 @@ function setupObserver() {
 function handleLabelChange({ fileId, labels }) {
 	console.log('[files_spoilers] Label changed for file', fileId, labels)
 
-	// Update cache
-	spoilerState.labelCache.set(fileId, labels)
+	// Update cache (memory + persistent)
+	cacheLabels(fileId, labels)
 
 	// Check if this file should now be spoilered or revealed
 	const shouldBeSpoilered = isSpoilered(labels, spoilerState.settings.trigger_labels)

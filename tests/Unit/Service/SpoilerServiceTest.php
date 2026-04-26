@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\FilesSpoilers\Tests\Unit\Service;
 
 use OCA\FilesSpoilers\Service\SpoilerService;
+use OCP\Files\File;
+use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\IConfig;
 use OCP\IUser;
@@ -25,6 +27,7 @@ class SpoilerServiceTest extends TestCase {
 	private IRootFolder&MockObject $rootFolder;
 	private LoggerInterface&MockObject $logger;
 	private IUser&MockObject $user;
+	private Folder&MockObject $userFolder;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -34,9 +37,11 @@ class SpoilerServiceTest extends TestCase {
 		$this->rootFolder = $this->createMock(IRootFolder::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->user = $this->createMock(IUser::class);
+		$this->userFolder = $this->createMock(Folder::class);
 
 		$this->user->method('getUID')->willReturn('testuser');
 		$this->userSession->method('getUser')->willReturn($this->user);
+		$this->rootFolder->method('getUserFolder')->with('testuser')->willReturn($this->userFolder);
 
 		$this->service = new SpoilerService(
 			$this->config,
@@ -161,6 +166,13 @@ class SpoilerServiceTest extends TestCase {
 	// ==================== setPlaceholderFileId Tests ====================
 
 	public function testSetPlaceholderFileId(): void {
+		// Mock a file that the user has access to
+		$file = $this->createMock(File::class);
+		$file->method('getMimeType')->willReturn('image/png');
+		$this->userFolder->method('getById')
+			->with(12345)
+			->willReturn([$file]);
+
 		$this->config->expects($this->once())
 			->method('setUserValue')
 			->with('testuser', 'files_spoilers', 'placeholder_file_id', '12345');
@@ -269,6 +281,7 @@ class SpoilerServiceTest extends TestCase {
 			->willReturnMap([
 				['testuser', 'files_spoilers', 'trigger_labels', '', '["sensitive=true"]'],
 				['testuser', 'files_spoilers', 'placeholder_file_id', '', '999'],
+				['testuser', 'files_spoilers', 'default_unknown_state', 'reveal', 'reveal'],
 			]);
 
 		$result = $this->service->getSettings();
@@ -276,7 +289,59 @@ class SpoilerServiceTest extends TestCase {
 		$this->assertEquals([
 			'trigger_labels' => ['sensitive=true'],
 			'placeholder_file_id' => 999,
+			'default_unknown_state' => 'reveal',
 		], $result);
+	}
+
+	// ==================== default_unknown_state Tests ====================
+
+	public function testGetDefaultUnknownStateReturnsRevealByDefault(): void {
+		$this->config->method('getUserValue')
+			->with('testuser', 'files_spoilers', 'default_unknown_state', 'reveal')
+			->willReturn('reveal');
+
+		$this->assertSame('reveal', $this->service->getDefaultUnknownState());
+	}
+
+	public function testGetDefaultUnknownStateReturnsHideWhenSet(): void {
+		$this->config->method('getUserValue')
+			->with('testuser', 'files_spoilers', 'default_unknown_state', 'reveal')
+			->willReturn('hide');
+
+		$this->assertSame('hide', $this->service->getDefaultUnknownState());
+	}
+
+	public function testGetDefaultUnknownStateFallsBackOnGarbage(): void {
+		$this->config->method('getUserValue')
+			->with('testuser', 'files_spoilers', 'default_unknown_state', 'reveal')
+			->willReturn('garbage-value');
+
+		$this->assertSame('reveal', $this->service->getDefaultUnknownState());
+	}
+
+	public function testSetDefaultUnknownStateAcceptsHide(): void {
+		$this->config->expects($this->once())
+			->method('setUserValue')
+			->with('testuser', 'files_spoilers', 'default_unknown_state', 'hide');
+
+		$this->service->setDefaultUnknownState('hide');
+	}
+
+	public function testSetDefaultUnknownStateAcceptsReveal(): void {
+		$this->config->expects($this->once())
+			->method('setUserValue')
+			->with('testuser', 'files_spoilers', 'default_unknown_state', 'reveal');
+
+		$this->service->setDefaultUnknownState('reveal');
+	}
+
+	public function testSetDefaultUnknownStateRejectsInvalid(): void {
+		$this->config->expects($this->never())->method('setUserValue');
+
+		$this->expectException(\InvalidArgumentException::class);
+		$this->expectExceptionMessage("Invalid default_unknown_state");
+
+		$this->service->setDefaultUnknownState('maybe');
 	}
 
 	// ==================== Authentication Tests ====================

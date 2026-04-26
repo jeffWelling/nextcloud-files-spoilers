@@ -91,6 +91,32 @@ class SettingsController extends OCSController {
 	}
 
 	/**
+	 * Set the default state for files whose labels haven't been resolved yet.
+	 *
+	 * @param string $state Either 'reveal' (show preview until checked) or
+	 *                      'hide' (show placeholder until checked).
+	 */
+	#[NoAdminRequired]
+	public function setDefaultUnknownState(string $state): DataResponse {
+		try {
+			$this->spoilerService->setDefaultUnknownState($state);
+			return new DataResponse([
+				'default_unknown_state' => $state,
+			]);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(
+				['message' => $e->getMessage()],
+				Http::STATUS_BAD_REQUEST
+			);
+		} catch (\RuntimeException $e) {
+			return new DataResponse(
+				['message' => $e->getMessage()],
+				Http::STATUS_UNAUTHORIZED
+			);
+		}
+	}
+
+	/**
 	 * Remove the custom placeholder (use default)
 	 *
 	 * @return DataResponse

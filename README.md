@@ -1,6 +1,28 @@
 # File Spoilers for Nextcloud
 
-Hide file previews based on labels, with click-to-reveal functionality.
+Hide file previews in the Nextcloud **web Files UI** based on labels, with
+click-to-reveal functionality.
+
+## Scope and threat model (read this first)
+
+This is a Web UI feature. It rewrites the DOM in the browser when you load
+the Files app. As a result:
+
+- **Mobile and desktop sync clients show real thumbnails.** Those clients do
+  not run this code. If you sign in to your account from a phone or sync
+  client, expect to see real previews. Coverage there is a separate concern
+  and out of scope for this app.
+- **Direct preview URLs (`/core/preview?fileId=…`) are intentionally
+  allowed.** If you (or a tool acting on your behalf) request a preview by
+  ID, you've explicitly asked for it, so it is served. This is the right
+  behavior for third-party tooling and search.
+- The threat model is **passive shoulder-surfing of a logged-in browser
+  session** — somebody glancing at your screen as you scroll the Files app.
+  An attacker actively driving your browser is a different threat ("attacker
+  has the keyboard"); this app does not address that.
+
+For passive shoulder-surfing protection, set **Default state for
+unknown-label files** to **Hide until checked** (see below).
 
 ## Requirements
 
@@ -10,6 +32,8 @@ Hide file previews based on labels, with click-to-reveal functionality.
 
 - **Label-based triggers**: Configure which label values trigger preview hiding (e.g., `sensitive=true`, `nsfw=yes`)
 - **Click to reveal**: Users can click (or press Enter/Space) on hidden previews to reveal them for the session
+- **Configurable cold-cache behavior**: pick "Reveal until checked" (best UX) or "Hide until checked" (strongest privacy)
+- **Persistent label cache**: warm cache eliminates the preview flash on subsequent visits
 - **Custom placeholders**: Optionally use a custom image instead of the default icon
 - **Per-user settings**: Each user configures their own trigger labels
 - **Live updates**: Previews update immediately when labels change

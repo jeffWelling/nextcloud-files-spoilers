@@ -145,3 +145,92 @@ jobs:
           composer install --no-interaction
           test -f tests/phpunit.xml
           vendor/bin/phpunit -c tests/phpunit.xml --testsuite unit
+
+  e2e-smoke:
+    runs-on: ubuntu-24.04
+    name: Nextcloud browser smoke
+    steps:
+      - uses: actions/checkout@v4
+
+      # Spoilers needs Labels at runtime. Test the release candidate of both
+      # apps together until Labels is merged, then switch this ref to main.
+      - name: Checkout File Labels
+        uses: actions/checkout@v4
+        with:
+          repository: jeffWelling/nextcloud-files-labels
+          ref: codex/release-readiness-labels
+          path: files_labels
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install and build Spoilers
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install and build Labels
+        working-directory: files_labels
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Start Nextcloud with both apps
+        run: |
+          CONTAINER=files_labels_test_sqlite
+          docker compose -f files_labels/tests/docker/docker-compose.sqlite.yml up -d
+          for i in 1 2 3 4 5; do
+            if docker exec --user root "$CONTAINER" chown www-data:www-data /var/www/html/custom_apps 2>/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          for i in $(seq 1 90); do
+            if curl -sf http://localhost:8081/status.php >/dev/null; then
+              break
+            fi
+            sleep 4
+          done
+          curl -fsS http://localhost:8081/status.php
+          docker exec -u www-data "$CONTAINER" php occ app:enable files_labels
+          docker exec --user root "$CONTAINER" mkdir -p /var/www/html/custom_apps/files_spoilers
+          for part in appinfo lib js templates img; do
+            docker cp "$part" "$CONTAINER:/var/www/html/custom_apps/files_spoilers/"
+          done
+          docker exec --user root "$CONTAINER" chown -R www-data:www-data /var/www/html/custom_apps/files_spoilers
+          docker exec -u www-data "$CONTAINER" php occ app:enable files_spoilers
+          docker exec --env OC_PASS="$E2E_PASSWORD" -u www-data "$CONTAINER" php occ user:add --password-from-env testuser1
+          docker exec --env OC_PASS="$E2E_PASSWORD" -u www-data "$CONTAINER" php occ user:add --password-from-env testuser2
+          DATA_DIR=$(docker exec -u www-data "$CONTAINER" php occ config:system:get datadirectory)
+          for user in testuser1 testuser2; do
+            docker exec -u www-data "$CONTAINER" mkdir -p "$DATA_DIR/$user/files"
+            docker exec -u www-data "$CONTAINER" sh -c 'printf "File Spoilers browser fixture\n" > "$1"' _ "$DATA_DIR/$user/files/spoilers-smoke.txt"
+          done
+          docker exec -u www-data "$CONTAINER" php occ files:scan --all
+        env:
+          E2E_PASSWORD: 'e2e-NotAPwnedPass!2026'
+
+      - name: Run browser smoke
+        run: npx playwright test tests/e2e/release-smoke.spec.ts
+        env:
+          NEXTCLOUD_URL: http://localhost:8081
+          TEST_PASSWORD: 'e2e-NotAPwnedPass!2026'
+          TEST_PASSWORD_2: 'e2e-NotAPwnedPass!2026'
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spoilers-browser-smoke
+          path: |
+            playwright-report/
+            test-results/
+
+      - name: Stop Nextcloud
+        if: always()
+        run: docker compose -f files_labels/tests/docker/docker-compose.sqlite.yml down -v

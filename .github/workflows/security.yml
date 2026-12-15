@@ -198,6 +198,7 @@ jobs:
           done
           curl -fsS http://localhost:8081/status.php
           docker exec -u www-data "$CONTAINER" php occ app:enable files_labels
+          docker exec -u www-data "$CONTAINER" php occ app:disable firstrunwizard
           docker exec --user root "$CONTAINER" mkdir -p /var/www/html/custom_apps/files_spoilers
           for part in appinfo lib js templates img; do
             docker cp "$part" "$CONTAINER:/var/www/html/custom_apps/files_spoilers/"

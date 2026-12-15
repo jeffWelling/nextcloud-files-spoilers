@@ -6,7 +6,7 @@
 import { test, expect, config, selectors } from './fixtures/nextcloud'
 
 test('a labeled file hides its preview and can be revealed', async ({ page, nextcloud }) => {
-	const settings = await page.request.get(`${config.baseUrl}/ocs/v2.php/apps/files_spoilers/api/v1/settings`, {
+	const settings = await page.request.get(`${config.baseUrl}/ocs/v2.php/apps/files_spoilers/api/v1/settings?format=json`, {
 		headers: { 'OCS-APIRequest': 'true' },
 	})
 	expect(settings.ok()).toBeTruthy()

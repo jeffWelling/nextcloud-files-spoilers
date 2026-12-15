@@ -102,7 +102,11 @@ jobs:
 
   php-unit-tests:
     runs-on: ubuntu-latest
-    name: PHP unit tests on Nextcloud 35
+    name: PHP unit tests on Nextcloud ${{ matrix.nextcloud }}
+    strategy:
+      fail-fast: false
+      matrix:
+        nextcloud: ['33', '34', '35']
     steps:
       - uses: actions/checkout@v4
 
@@ -117,7 +121,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: nextcloud/server
-          ref: stable35
+          ref: stable${{ matrix.nextcloud }}
           path: nextcloud
 
       - name: Checkout Nextcloud dependencies

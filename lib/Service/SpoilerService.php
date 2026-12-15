@@ -51,12 +51,13 @@ class SpoilerService {
 	/**
 	 * Get all spoiler settings for the current user
 	 *
-	 * @return array{trigger_labels: string[], placeholder_file_id: int|null, default_unknown_state: string}
+	 * @return array{user_id: string, trigger_labels: string[], placeholder_file_id: int|null, default_unknown_state: string}
 	 */
 	public function getSettings(): array {
 		$userId = $this->getUserId();
 
 		return [
+			'user_id' => $userId,
 			'trigger_labels' => $this->getTriggerLabels(),
 			'placeholder_file_id' => $this->getPlaceholderFileId(),
 			'default_unknown_state' => $this->getDefaultUnknownState(),
@@ -141,7 +142,16 @@ class SpoilerService {
 			return self::DEFAULT_TRIGGER_LABELS;
 		}
 
-		return $decoded;
+		$valid = array_values(array_filter($decoded, static fn ($label): bool =>
+			is_string($label) && preg_match('/^[a-z0-9_:.-]+=.+$/', $label) === 1
+		));
+		if (count($valid) !== count($decoded)) {
+			$this->logger->warning('Invalid trigger_labels entries for user {user}, ignoring invalid entries', [
+				'user' => $userId,
+				'app' => self::APP_ID,
+			]);
+		}
+		return $valid === [] && $decoded !== [] ? self::DEFAULT_TRIGGER_LABELS : $valid;
 	}
 
 	/**

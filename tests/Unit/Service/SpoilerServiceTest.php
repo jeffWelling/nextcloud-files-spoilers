@@ -87,6 +87,18 @@ class SpoilerServiceTest extends TestCase {
 		$this->assertEquals(['sensitive=true'], $result);
 	}
 
+	public function testGetTriggerLabelsIgnoresMalformedStoredEntries(): void {
+		$this->config->method('getUserValue')
+			->with('testuser', 'files_spoilers', 'trigger_labels', '')
+			->willReturn('["nsfw=true",1,{"key":"value"},"invalid"]');
+
+		$this->logger->expects($this->once())
+			->method('warning')
+			->with($this->stringContains('Invalid trigger_labels entries'));
+
+		$this->assertSame(['nsfw=true'], $this->service->getTriggerLabels());
+	}
+
 	// ==================== setTriggerLabels Tests ====================
 
 	public function testSetTriggerLabelsSuccess(): void {
@@ -287,6 +299,7 @@ class SpoilerServiceTest extends TestCase {
 		$result = $this->service->getSettings();
 
 		$this->assertEquals([
+			'user_id' => 'testuser',
 			'trigger_labels' => ['sensitive=true'],
 			'placeholder_file_id' => 999,
 			'default_unknown_state' => 'reveal',

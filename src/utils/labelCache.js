@@ -6,19 +6,30 @@
  * preview-flash race on subsequent visits — the spoiler state for a known
  * file is decided synchronously, before the file's row is rendered.
  *
- * Storage layout (single key):
- *   files_spoilers.labels.v1 = { entries: { [fileId]: { l: labels, t: ts } } }
+ * Storage layout (one key per user):
+ *   files_spoilers.labels.v1.<userId> = { entries: { [fileId]: { l: labels, t: ts } } }
  *
  * Entries older than TTL_MS are ignored on read and pruned on write.
  */
 
-const STORAGE_KEY = 'files_spoilers.labels.v1'
+const STORAGE_KEY_PREFIX = 'files_spoilers.labels.v1.'
 const TTL_MS = 24 * 60 * 60 * 1000 // 24h
 const MAX_ENTRIES = 5000 // bound storage growth
+let activeUserId = null
+
+function storageKey() {
+	return activeUserId === null ? null : STORAGE_KEY_PREFIX + encodeURIComponent(activeUserId)
+}
+
+export function setUser(userId) {
+	activeUserId = typeof userId === 'string' && userId.length > 0 ? userId : null
+}
 
 function safeParse() {
 	try {
-		const raw = window.localStorage?.getItem(STORAGE_KEY)
+		const key = storageKey()
+		if (key === null) return { entries: {} }
+		const raw = window.localStorage?.getItem(key)
 		if (!raw) return { entries: {} }
 		const parsed = JSON.parse(raw)
 		if (!parsed || typeof parsed !== 'object' || typeof parsed.entries !== 'object') {
@@ -32,7 +43,8 @@ function safeParse() {
 
 function safeWrite(state) {
 	try {
-		window.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state))
+		const key = storageKey()
+		if (key !== null) window.localStorage?.setItem(key, JSON.stringify(state))
 	} catch (_) {
 		// Quota exceeded or storage disabled — silently degrade to in-memory.
 	}
@@ -72,7 +84,8 @@ export function set(fileId, labels) {
 
 export function clear() {
 	try {
-		window.localStorage?.removeItem(STORAGE_KEY)
+		const key = storageKey()
+		if (key !== null) window.localStorage?.removeItem(key)
 	} catch (_) {
 		// noop
 	}

@@ -52,7 +52,7 @@ jobs:
 
   js-unit-tests:
     runs-on: ubuntu-latest
-    name: JS unit tests
+    name: JS unit tests and production build
     steps:
       - uses: actions/checkout@v4
 
@@ -68,6 +68,12 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Build production assets
+        run: npm run build
+
   composer-audit:
     runs-on: ubuntu-latest
     name: composer audit
@@ -77,12 +83,61 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.1'
+          php-version: '8.3'
           tools: composer
           coverage: none
+
+      - name: Validate app manifest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxml2-utils
+          curl -X GET -fsSL -o /tmp/info.xsd https://apps.nextcloud.com/schema/apps/info.xsd
+          xmllint --noout --schema /tmp/info.xsd appinfo/info.xml
 
       - name: Install composer deps
         run: composer install --no-interaction --no-progress
 
       - name: composer audit
         run: composer audit
+
+  php-unit-tests:
+    runs-on: ubuntu-latest
+    name: PHP unit tests on Nextcloud 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd, zip, pdo_sqlite
+          coverage: none
+
+      - name: Checkout Nextcloud
+        uses: actions/checkout@v4
+        with:
+          repository: nextcloud/server
+          ref: stable35
+          path: nextcloud
+
+      - name: Checkout Nextcloud dependencies
+        working-directory: nextcloud
+        run: git submodule update --init
+
+      - name: Install app in test server
+        run: |
+          mkdir -p nextcloud/apps/files_spoilers
+          cp -r appinfo lib tests composer.json templates img nextcloud/apps/files_spoilers/
+
+      - name: Install Nextcloud
+        working-directory: nextcloud
+        run: |
+          php occ maintenance:install --admin-user=admin --admin-pass=admin --database=sqlite
+          php occ app:enable files_spoilers
+
+      - name: Run PHP unit tests
+        working-directory: nextcloud/apps/files_spoilers
+        run: |
+          composer install --no-interaction
+          test -f tests/phpunit.xml
+          vendor/bin/phpunit -c tests/phpunit.xml --testsuite unit

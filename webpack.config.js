@@ -15,7 +15,7 @@ module.exports = {
 		path: path.resolve(__dirname, 'js'),
 		filename: '[name].js',
 		chunkFilename: 'files_spoilers-[name].js',
-		publicPath: '/apps/files_spoilers/js/',
+		publicPath: 'auto',
 	},
 	module: {
 		rules: [

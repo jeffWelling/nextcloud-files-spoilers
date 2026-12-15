@@ -82,6 +82,11 @@ class SettingsController extends OCSController {
 			return new DataResponse([
 				'placeholder_file_id' => $fileId,
 			]);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(
+				['message' => $e->getMessage()],
+				Http::STATUS_BAD_REQUEST
+			);
 		} catch (\RuntimeException $e) {
 			return new DataResponse(
 				['message' => $e->getMessage()],

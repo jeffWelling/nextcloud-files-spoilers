@@ -122,15 +122,6 @@ export class NextcloudPage {
 	}
 
 	/**
-	 * Check if file was revealed
-	 */
-	async isFileRevealed(filename: string): Promise<boolean> {
-		const fileRow = this.getFileRow(filename)
-		const revealed = fileRow.locator('[data-spoiler-revealed="true"]')
-		return await revealed.count() > 0
-	}
-
-	/**
 	 * Upload a test file via the UI
 	 */
 	async uploadFile(filePath: string, targetFolder: string = '/') {

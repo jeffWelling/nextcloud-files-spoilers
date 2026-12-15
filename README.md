@@ -26,7 +26,7 @@ unknown-label files** to **Hide until checked** (see below).
 
 ## Requirements
 
-**This app requires the [File Labels](https://github.com/your-repo/nextcloud-files-labels) app to be installed and enabled.** File Spoilers uses the labels system to determine which files should have their previews hidden.
+**This app requires the [File Labels](https://github.com/jeffWelling/nextcloud-files-labels) app to be installed and enabled.** File Spoilers uses the labels system to determine which files should have their previews hidden.
 
 ## Features
 

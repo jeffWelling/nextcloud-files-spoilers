@@ -1,0 +1,237 @@
+# SPDX-FileCopyrightText: 2025 Jeff Welling <real.jeff.welling@gmail.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Security
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    # Weekly on Mondays at 09:00 UTC — catches advisories disclosed after a PR lands.
+    - cron: '0 9 * * 1'
+
+concurrency:
+  group: security-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  npm-audit:
+    runs-on: ubuntu-latest
+    name: npm audit (block on high/critical)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci
+
+      # Fail the job if any *production* dep has high or critical severity.
+      # Moderates and lows are reported (next step) but don't block.
+      - name: Audit production deps (high+)
+        run: npm audit --omit=dev --audit-level=high
+
+      # Always-run informational report — surfaces lows/moderates in the log.
+      - name: Audit full report
+        if: always()
+        run: npm audit --json > npm-audit.json || true
+
+      - name: Upload audit artefact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ github.run_id }}
+          path: npm-audit.json
+          retention-days: 30
+
+  js-unit-tests:
+    runs-on: ubuntu-latest
+    name: JS unit tests and production build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Build production assets
+        run: npm run build
+
+  composer-audit:
+    runs-on: ubuntu-latest
+    name: composer audit
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer
+          coverage: none
+
+      - name: Validate app manifest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxml2-utils
+          curl -X GET -fsSL -o /tmp/info.xsd https://apps.nextcloud.com/schema/apps/info.xsd
+          xmllint --noout --schema /tmp/info.xsd appinfo/info.xml
+
+      - name: Install composer deps
+        run: composer install --no-interaction --no-progress
+
+      - name: composer audit
+        run: composer audit
+
+  php-unit-tests:
+    runs-on: ubuntu-latest
+    name: PHP unit tests on Nextcloud ${{ matrix.nextcloud }}
+    strategy:
+      fail-fast: false
+      matrix:
+        nextcloud: ['33', '34', '35']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd, zip, pdo_sqlite
+          coverage: none
+
+      - name: Checkout Nextcloud
+        uses: actions/checkout@v4
+        with:
+          repository: nextcloud/server
+          ref: stable${{ matrix.nextcloud }}
+          path: nextcloud
+
+      - name: Checkout Nextcloud dependencies
+        working-directory: nextcloud
+        run: git submodule update --init
+
+      - name: Install app in test server
+        run: |
+          mkdir -p nextcloud/apps/files_spoilers
+          cp -r appinfo lib tests composer.json templates img nextcloud/apps/files_spoilers/
+
+      - name: Install Nextcloud
+        working-directory: nextcloud
+        run: |
+          php occ maintenance:install --admin-user=admin --admin-pass=admin --database=sqlite
+          php occ app:enable files_spoilers
+
+      - name: Run PHP unit tests
+        working-directory: nextcloud/apps/files_spoilers
+        run: |
+          composer install --no-interaction
+          test -f tests/phpunit.xml
+          vendor/bin/phpunit -c tests/phpunit.xml --testsuite unit
+
+  e2e-smoke:
+    runs-on: ubuntu-24.04
+    name: Nextcloud browser smoke
+    steps:
+      - uses: actions/checkout@v4
+
+      # Spoilers needs Labels at runtime. Test the release candidate of both
+      # apps together until Labels is merged, then switch this ref to main.
+      - name: Checkout File Labels
+        uses: actions/checkout@v4
+        with:
+          repository: jeffWelling/nextcloud-files-labels
+          ref: codex/release-readiness-labels
+          path: files_labels
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install and build Spoilers
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install and build Labels
+        working-directory: files_labels
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Start Nextcloud with both apps
+        run: |
+          CONTAINER=files_labels_test_sqlite
+          docker compose -f files_labels/tests/docker/docker-compose.sqlite.yml up -d
+          for i in 1 2 3 4 5; do
+            if docker exec --user root "$CONTAINER" chown www-data:www-data /var/www/html/custom_apps 2>/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          for i in $(seq 1 90); do
+            if curl -sf http://localhost:8081/status.php >/dev/null; then
+              break
+            fi
+            sleep 4
+          done
+          curl -fsS http://localhost:8081/status.php
+          docker exec -u www-data "$CONTAINER" php occ app:enable files_labels
+          docker exec -u www-data "$CONTAINER" php occ app:disable firstrunwizard
+          docker exec --user root "$CONTAINER" mkdir -p /var/www/html/custom_apps/files_spoilers
+          for part in appinfo lib js templates img; do
+            docker cp "$part" "$CONTAINER:/var/www/html/custom_apps/files_spoilers/"
+          done
+          docker exec --user root "$CONTAINER" chown -R www-data:www-data /var/www/html/custom_apps/files_spoilers
+          docker exec -u www-data "$CONTAINER" php occ app:enable files_spoilers
+          docker exec --env OC_PASS="$E2E_PASSWORD" -u www-data "$CONTAINER" php occ user:add --password-from-env testuser1
+          docker exec --env OC_PASS="$E2E_PASSWORD" -u www-data "$CONTAINER" php occ user:add --password-from-env testuser2
+          DATA_DIR=$(docker exec -u www-data "$CONTAINER" php occ config:system:get datadirectory)
+          for user in testuser1 testuser2; do
+            docker exec -u www-data "$CONTAINER" mkdir -p "$DATA_DIR/$user/files"
+            docker exec -u www-data "$CONTAINER" sh -c 'printf "File Spoilers browser fixture\n" > "$1"' _ "$DATA_DIR/$user/files/spoilers-smoke.txt"
+          done
+          docker exec -u www-data "$CONTAINER" php occ files:scan --all
+        env:
+          E2E_PASSWORD: 'e2e-NotAPwnedPass!2026'
+
+      - name: Run browser smoke
+        run: npx playwright test tests/e2e/release-smoke.spec.ts
+        env:
+          NEXTCLOUD_URL: http://localhost:8081
+          TEST_PASSWORD: 'e2e-NotAPwnedPass!2026'
+          TEST_PASSWORD_2: 'e2e-NotAPwnedPass!2026'
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spoilers-browser-smoke
+          path: |
+            playwright-report/
+            test-results/
+
+      - name: Stop Nextcloud
+        if: always()
+        run: docker compose -f files_labels/tests/docker/docker-compose.sqlite.yml down -v

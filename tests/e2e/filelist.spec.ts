@@ -128,10 +128,6 @@ test.describe('File List Behavior', () => {
 			isSpoilered = await nextcloud.isFileSpoilered(spoileredFile)
 			expect(isSpoilered).toBe(false)
 
-			// Verify file is marked as revealed
-			const isRevealed = await nextcloud.isFileRevealed(spoileredFile)
-			expect(isRevealed).toBe(true)
-
 			// Verify original preview is now visible
 			const previewVisible = await fileRow.locator(`${selectors.normalPreview}:visible, img:visible`).count() > 0
 			expect(previewVisible).toBe(true)

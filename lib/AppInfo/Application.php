@@ -9,11 +9,12 @@ declare(strict_types=1);
 
 namespace OCA\FilesSpoilers\AppInfo;
 
+use OCA\Files\Event\LoadAdditionalScriptsEvent;
+use OCA\FilesSpoilers\Listener\LoadFilesScriptsListener;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
-use OCP\Util;
 
 class Application extends App implements IBootstrap {
 	public const APP_ID = 'files_spoilers';
@@ -23,13 +24,9 @@ class Application extends App implements IBootstrap {
 	}
 
 	public function register(IRegistrationContext $context): void {
-		// Register any event listeners here if needed
+		$context->registerEventListener(LoadAdditionalScriptsEvent::class, LoadFilesScriptsListener::class);
 	}
 
 	public function boot(IBootContext $context): void {
-		// Load JavaScript for the files app
-		$context->injectFn(function () {
-			Util::addScript(self::APP_ID, 'files_spoilers-main');
-		});
 	}
 }

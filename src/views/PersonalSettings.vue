@@ -67,6 +67,35 @@
 				</div>
 			</div>
 
+			<!-- Default state for unknown / not-yet-checked files -->
+			<div class="setting-group">
+				<h3>{{ t('files_spoilers', 'Default state for unknown-label files') }}</h3>
+				<p class="description">
+					{{ t('files_spoilers', 'How should files be displayed before their labels have been fetched? "Reveal" gives the best UX. "Hide" gives the strongest privacy (recommended for shoulder-surfing protection); on a cold cache the placeholder may briefly appear before the file is confirmed safe.') }}
+				</p>
+
+				<div class="unknown-state-options">
+					<label class="radio-option">
+						<input
+							v-model="defaultUnknownState"
+							type="radio"
+							value="reveal"
+							:disabled="saving"
+							@change="saveDefaultUnknownState">
+						<span>{{ t('files_spoilers', 'Reveal until checked (best UX)') }}</span>
+					</label>
+					<label class="radio-option">
+						<input
+							v-model="defaultUnknownState"
+							type="radio"
+							value="hide"
+							:disabled="saving"
+							@change="saveDefaultUnknownState">
+						<span>{{ t('files_spoilers', 'Hide until checked (strongest privacy)') }}</span>
+					</label>
+				</div>
+			</div>
+
 			<!-- Custom Placeholder Section -->
 			<div class="setting-group">
 				<h3>{{ t('files_spoilers', 'Custom placeholder') }}</h3>
@@ -135,11 +164,13 @@ export default {
 		const initialState = loadState('files_spoilers', 'settings', {
 			trigger_labels: ['sensitive=true'],
 			placeholder_file_id: null,
+			default_unknown_state: 'reveal',
 		})
 
 		return {
 			triggerLabels: [...initialState.trigger_labels],
 			placeholderFileId: initialState.placeholder_file_id,
+			defaultUnknownState: initialState.default_unknown_state || 'reveal',
 			newKey: '',
 			newValue: '',
 			saving: false,
@@ -263,6 +294,25 @@ export default {
 			}
 		},
 
+		async saveDefaultUnknownState() {
+			this.saving = true
+			this.error = null
+
+			try {
+				const url = generateOcsUrl('apps/files_spoilers/api/v1/settings/default-unknown-state')
+				await axios.put(url, { state: this.defaultUnknownState })
+				showSuccess(t('files_spoilers', 'Default behavior updated'))
+			} catch (error) {
+				console.error('Failed to save default unknown state:', error)
+				const message = error.response?.data?.ocs?.meta?.message
+					|| t('files_spoilers', 'Failed to save default behavior')
+				this.error = message
+				showError(message)
+			} finally {
+				this.saving = false
+			}
+		},
+
 		async clearPlaceholder() {
 			this.saving = true
 			this.error = null
@@ -353,6 +403,23 @@ export default {
 		font-size: 18px;
 		font-weight: bold;
 		color: var(--color-text-lighter);
+	}
+}
+
+.unknown-state-options {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+
+	.radio-option {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		cursor: pointer;
+
+		input[type="radio"] {
+			margin: 0;
+		}
 	}
 }
 

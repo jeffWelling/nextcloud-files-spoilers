@@ -11,11 +11,5 @@ if (!defined('PHPUNIT_RUN')) {
 	define('PHPUNIT_RUN', 1);
 }
 
-require_once __DIR__ . '/../../../lib/base.php';
-
-\OC::$loader->addValidRoot(OC::$SERVERROOT . '/tests');
+require_once __DIR__ . '/../../../tests/autoload.php';
 \OC_App::loadApp('files_spoilers');
-
-if (!class_exists('\PHPUnit\Framework\TestCase')) {
-	require_once __DIR__ . '/../../../tests/lib/TestCase.php';
-}
